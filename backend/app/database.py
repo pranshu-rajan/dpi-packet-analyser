@@ -62,15 +62,25 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     logger.info("Database initialized successfully.")
 
-    # Auto-migration: ensure user_id column exists if table was created previously
+    # Auto-migration: ensure newer columns exist on existing databases
+    migrations = [
+        ("captures", "user_id", "VARCHAR(64)"),
+        ("captures", "file_path", "VARCHAR(512)"),
+        ("firewall_rules", "user_id", "VARCHAR(64)"),
+        ("chat_messages", "user_id", "VARCHAR(64)"),
+        ("captures", "thread_stats", "JSON"),
+        ("captures", "threat_score", "INTEGER DEFAULT 0"),
+        ("captures", "threat_indicators", "JSON"),
+        ("captures", "active_rules", "JSON"),
+    ]
     with engine.connect() as conn:
-        for tbl in ["captures", "firewall_rules", "chat_messages"]:
+        for tbl, col, col_type in migrations:
             try:
-                conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN user_id VARCHAR(64);"))
+                conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_type};"))
                 conn.commit()
             except Exception:
                 # Column already exists
-                pass
+                conn.rollback()
 
     # Seed default rules if empty
     db = SessionLocal()

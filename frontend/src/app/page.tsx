@@ -93,7 +93,7 @@ export default function Dashboard() {
         console.warn('Database rule sync warning:', dbErr);
       }
 
-      // 2. Re-filter the capture with the C++ engine
+      // 2. Re-filter the capture with the Python DPI engine
       const data = await refilterCapture(analysis.analysis_id, updatedRules);
       setAnalysis(data);
       setRules(data.active_rules || updatedRules);
@@ -257,8 +257,8 @@ export default function Dashboard() {
       {/* Footer */}
       <footer className="border-t border-slate-800 bg-slate-950/80 py-4 text-center text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>DPI Engine Platform v2.0 • Multi-Threaded Packet Dissection &amp; Containment</span>
-          <span className="text-slate-400 font-mono">C++ Core • FastAPI • Next.js • PostgreSQL / Supabase • NetCopilot AI</span>
+          <span>DPI Engine Platform v3.0 • Multi-Shard Packet Dissection &amp; Containment</span>
+          <span className="text-slate-400 font-mono">Python DPI Core • FastAPI • Next.js • Tailwind CSS • PostgreSQL / Supabase • NetCopilot AI</span>
         </div>
       </footer>
 

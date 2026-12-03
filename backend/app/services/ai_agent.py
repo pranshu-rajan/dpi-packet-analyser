@@ -286,7 +286,7 @@ class AIAgentService:
                 f"#### Top Application Signatures:\n"
             )
             for a in apps[:5]:
-                text += f"- **{a.get('name')}**: {a.get('count')} packets ({a.get('percentage')}%\n"
+                text += f"- **{a.get('name')}**: {a.get('count')} packets ({a.get('percentage')}%)\n"
             text += f"\nFiltered PCAP is ready for download in the top action bar."
 
         elif any(w in q for w in ["how", "explain", "tls", "handshake", "sni", "dpi", "work"]):

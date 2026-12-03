@@ -5,12 +5,16 @@ node_modules/
 
 # Testing
 coverage
+.pytest_cache/
+**/.pytest_cache/
+.ruff_cache/
 
 # Next.js build output
 .next/
 out/
 build/
 dist/
+*.tsbuildinfo
 
 # Python
 __pycache__/

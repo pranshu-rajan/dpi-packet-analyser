@@ -3,7 +3,7 @@
 <div align="center">
 
 [![Live Demo](https://img.shields.io/badge/🌐_Live_Demo-dpi--packet--analyser.vercel.app-00E5FF?style=for-the-badge&logo=vercel&logoColor=black)](https://dpi-packet-analyser.vercel.app/)
-[![C++17](https://img.shields.io/badge/C%2B%2B-17%20Multi--Threaded-00599C?style=for-the-badge&logo=c%2B%2B&logoColor=white)](https://en.cppreference.com/w/cpp/17)
+[![Python 3.11](https://img.shields.io/badge/Python-3.11%20DPI%20Core-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Next.js](https://img.shields.io/badge/Next.js-16%20App%20Router-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20Supabase-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -28,7 +28,7 @@
 - [3. Prior Work & Academic Landscape](#3-prior-work--academic-landscape)
 - [4. What I Have Solved & Key Innovations](#4-what-i-have-solved--key-innovations)
 - [5. System Architecture & Packet Flow](#5-system-architecture--packet-flow)
-- [6. Deep Dive: C++ Multi-Threaded Engine Internals](#6-deep-dive-c-multi-threaded-engine-internals)
+- [6. Deep Dive: Python Multi-Shard DPI Engine Internals](#6-deep-dive-python-multi-shard-dpi-engine-internals)
 - [7. Key Platform Capabilities](#7-key-platform-capabilities)
 - [8. Technology Stack: What Was Built With What](#8-technology-stack-what-was-built-with-what)
 - [9. REST & Streaming API Reference](#9-rest--streaming-api-reference)
@@ -44,9 +44,9 @@
 In contemporary computer networks, over **90% of all traffic is encrypted** using TLS/HTTPS. Traditional firewalls and packet sniffers operate at Layer 3 (IP) and Layer 4 (Port numbers). When malicious traffic, data exfiltration, or unauthorized services tunnel through standard port 443 (HTTPS) or port 80 (HTTP), traditional firewalls are blind.
 
 This project delivers a complete, production-grade **3-Tier Deep Packet Inspection (DPI) & Threat Intelligence Platform**:
-1. **Core Processing Tier**: A native **C++17 multi-threaded DPI engine** that leverages a **Load Balancer $\to$ Fast Path consistent-hashing pipeline** to dissect wire-level PCAPs at gigabit line speeds without lock contention.
-2. **Application Tier**: A modern **FastAPI (Python 3.11)** asynchronous microservice handling PCAP file ingestion, byte-level dissection trees, dynamic Access Control List (ACL) orchestration, and Server-Sent Events (SSE) AI streaming.
-3. **Telemetry & Dissection Tier**: A **Next.js 16 (React 19) + Tailwind CSS v4** interactive dashboard featuring a browser-based **Wireshark packet dissector**, a synchronized hexadecimal byte dump explorer, live bandwidth telemetry, and **NetCopilot** — an AI Copilot that analyzes live capture telemetry, detects vulnerabilities, and outputs 1-click executable firewall rules.
+1. **Core Processing Tier**: An in-process **Python 3.11 multi-shard DPI engine** (`backend/app/engine/`) using zero-copy `memoryview` + `struct.Struct` binary parsing, **Load Balancer → Fast Path 5-tuple consistent-hashing**, and `ProcessPoolExecutor` multi-core scaling for large captures.
+2. **Application Tier**: A modern **FastAPI (Python 3.11)** asynchronous microservice handling PCAP file ingestion, unified byte-level dissection trees, dynamic Access Control List (ACL) orchestration, Supabase JWT multi-tenant isolation, and Server-Sent Events (SSE) AI streaming.
+3. **Telemetry & Dissection Tier**: A **Next.js 16 (React 19) + TypeScript + Tailwind CSS v4** interactive dashboard featuring a browser-based **Wireshark packet dissector**, a synchronized hexadecimal byte dump explorer, live bandwidth telemetry, and **NetCopilot** — an AI Copilot that analyzes live capture telemetry, detects vulnerabilities, and outputs 1-click executable firewall rules.
 
 > [!NOTE]
 > **Try the Live Deployment**: You can interact with the live platform directly at [https://dpi-packet-analyser.vercel.app/](https://dpi-packet-analyser.vercel.app/) without compiling anything locally.
@@ -141,18 +141,18 @@ flowchart TD
 
     subgraph Backend["Tier 2: Backend Microservice (FastAPI + Python 3.11)"]
         API["REST & SSE Endpoints"]
-        Inspector["Packet Inspector & Dissector Service"]
-        Runner["DPI Subprocess Orchestrator"]
+        Inspector["Unified Packet Inspector Service"]
+        Runner["DPI Runner & LRU Cache"]
         AIService["AI Agent Service (Groq / Gemini / OpenAI)"]
         ThreatCalc["Heuristic 0-100 Threat Scoring Engine"]
     end
 
-    subgraph Engine["Tier 3: Core C++ Multi-Threaded Engine"]
+    subgraph Engine["Tier 3: Core Python Multi-Shard DPI Engine (app.engine)"]
         PcapReader["PCAP Binary Reader"]
-        LB["Load Balancers (Consistent Hashing)"]
-        FP["Fast Path Workers (Thread-Local State)"]
-        SNI["TLS SNI & Protocol Extractor"]
-        ACL["Rule Matching & Packet Filter"]
+        LB["Load Balancer Shards (5-Tuple Hash)"]
+        FP["Fast Path Shards (In-Process / ProcessPool)"]
+        SNI["TLS SNI, HTTP, DNS & QUIC Extractors"]
+        ACL["Rule Matching (IP, App, Domain, Port)"]
         PcapWriter["Sanitized PCAP Writer"]
     end
 
@@ -168,47 +168,42 @@ flowchart TD
     API --> ThreatCalc
     API -->|SQLAlchemy 2.0 ORM| Postgres
     Postgres -.->|Offline Dev| SQLite
-    Runner -->|Spawn Subprocess CLI| PcapReader
+    Runner -->|In-Process Call| PcapReader
+    Inspector -->|Shared Parsers| PcapReader
     PcapReader --> LB
     LB --> FP
     FP --> SNI
     FP --> ACL
     ACL -->|Forwarded Packets| PcapWriter
-    PcapWriter -->|filtered.pcap + telemetry.json| Runner
+    PcapWriter -->|filtered.pcap + telemetry| Runner
     Runner -->|Structured Telemetry| API
 ```
 
 ---
 
-## 6. Deep Dive: C++ Multi-Threaded Engine Internals
+## 6. Deep Dive: Python Multi-Shard DPI Engine Internals
 
-The core packet processing engine (`Packet_analyzer/`) is written in modern **C++17** for raw execution speed and predictable memory access.
+The core packet processing engine (`backend/app/engine/`) is written in pure **Python 3.11** using precompiled `struct.Struct` unpackers and `memoryview` zero-copy slicing, eliminating external compiler dependencies (`g++` / MinGW) while unifying batch DPI filtering and per-packet Wireshark dissection.
 
-### 1. The Multi-Threaded Pipeline
+### 1. The Sharded Pipeline
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant R as Reader Thread
-    participant Q1 as LB Input Queue
+    participant R as PCAP Reader
     participant LB as Load Balancers (LB0, LB1)
-    participant Q2 as FP Input Queue
-    participant FP as Fast Path Workers (FP0..FP3)
-    participant OQ as Output Queue
-    participant W as PCAP Writer Thread
+    participant FP as Fast Path Shards (FP0..FP3)
+    participant W as PCAP Writer
 
     R->>R: Read 16-byte PCAP packet header + raw bytes
-    R->>R: Extract 5-Tuple (Src IP, Dst IP, Ports, Protocol)
-    R->>Q1: Push Packet to LB queue based on hash(5-tuple) % Num_LBs
-    Q1->>LB: Pop Packet
-    LB->>Q2: Distribute to FP queue based on hash(5-tuple) % Num_FPs
-    Q2->>FP: Pop Packet
-    FP->>FP: Lookup flow in thread-local FlowTable (Lockless)
-    FP->>FP: If TLS Client Hello -> Extract SNI hostname
-    FP->>FP: Evaluate active IP / App / Domain ACLs
+    R->>R: Parse L2-L4 & extract 5-Tuple (Src IP, Dst IP, Ports, Protocol)
+    R->>LB: Route via deterministic FNV-1a hash(5-tuple) % Num_LBs
+    LB->>FP: Distribute to FP shard via hash(5-tuple) % FPs_Per_LB
+    FP->>FP: Lookup flow in shard-local FlowTable
+    FP->>FP: Extract TLS SNI / HTTP Host / DNS / QUIC SNI
+    FP->>FP: Evaluate IP / Port / App / Domain (wildcard & substring) ACLs
     alt Packet Allowed
-        FP->>OQ: Push to Output Queue
-        OQ->>W: Pop and write packet to filtered.pcap
+        FP->>W: Write packet to filtered.pcap in original stream order
     else Packet Blocked
         FP->>FP: Increment dropped counter (Do not write)
     end
@@ -286,7 +281,7 @@ public:
 - **IP Blacklisting**: Block malicious endpoints by exact IPv4 address (e.g. `192.168.1.50`).
 - **Application Signatures**: Block bandwidth-heavy or unauthorized apps (e.g. `YouTube`, `TikTok`, `Netflix`, `Discord`, `Telegram`, `Spotify`).
 - **Domain Wildcards & Substrings**: Intercept tracking or malicious domains (e.g. `doubleclick.net`, `analytics`).
-- **1-Click PCAP Re-filtering**: Trigger instant re-execution of the C++ engine to sanitize captures and export clean PCAP files.
+- **1-Click PCAP Re-filtering**: Trigger instant re-execution of the Python DPI engine to sanitize captures and export clean PCAP files.
 
 ### 🤖 3. NetCopilot AI Streaming Assistant
 - **Server-Sent Events (SSE)**: Streams tokens in real time to the browser with zero UI freeze.
@@ -314,10 +309,9 @@ public:
 
 | Subsystem | Technology | Version | Purpose in Project |
 | :--- | :--- | :--- | :--- |
-| **Core DPI Engine** | **C++** | C++17 | High-performance wire-level binary PCAP reader, TLS SNI parser, 5-tuple flow tracking, multi-threaded load balancer. |
-| **Compiler / Build** | **GCC / g++ / CMake** | 13+ / MinGW | Multi-platform compilation with `-O2` optimization flags for gigabit throughput. |
-| **Backend Framework** | **FastAPI** | 0.115+ | High-throughput asynchronous REST microservice, CORS handling, API key protection. |
-| **Runtime & Language** | **Python** | 3.11+ | Subprocess orchestration, binary byte parsing, streaming async generators. |
+| **Core DPI Engine** | **Python (`app.engine`)** | 3.11+ | Zero-copy `memoryview` / `struct` PCAP reader, TLS SNI / HTTP / DNS / QUIC extractors, 5-tuple flow tracking, `ProcessPoolExecutor` multi-core sharding. |
+| **Backend Framework** | **FastAPI** | 0.115+ | High-throughput asynchronous REST microservice, CORS handling, timing-safe API key & Supabase JWT protection. |
+| **Runtime & Language** | **Python** | 3.11+ | In-process DPI execution, unified binary byte dissection, streaming SSE generators. |
 | **Database & ORM** | **PostgreSQL / SQLAlchemy** | 16 / 2.0+ | Relational schema persistence for capture records, firewall ACLs, threat events, and chat logs. |
 | **Cloud Database** | **Supabase** | Cloud | Managed PostgreSQL host with automated schema initialization and connection pooling. |
 | **Frontend Framework** | **Next.js (App Router)** | 16.3.4 | Server and client component rendering, zero-config SSR, streaming consumption. |
@@ -343,7 +337,7 @@ The FastAPI backend exposes fully documented endpoints with Swagger UI available
 | `GET` | `/api/analyze/history` | Fetches historical capture sessions stored in database. | Query: `limit`, `offset` |
 | `GET` | `/api/analyze/session/{id}`| Retrieves complete telemetry metrics for a historical session. | Path: `session_id` |
 | `GET` | `/api/analyze/download/{fn}`| Downloads the sanitized output PCAP file. | Path: `filename` |
-| `GET` | `/api/analyze/status` | Reports C++ engine binary status and file system paths. | None |
+| `GET` | `/api/analyze/status` | Reports Python DPI engine status and sample capture availability. | None |
 
 ### Packet Dissection & Hex Dumps
 | Method | Endpoint | Description | Payload / Parameters |
@@ -381,7 +375,7 @@ Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/) insta
 git clone https://github.com/pranshu-rajan/dpi-packet-analyser.git
 cd dpi-packet-analyser
 
-# 2. Build and launch all services (Database, Backend with C++ Engine, and Frontend)
+# 2. Build and launch all services (Database, Backend with Python DPI Engine, and Frontend)
 docker compose up --build
 ```
 
@@ -393,25 +387,7 @@ docker compose up --build
 
 ### Option B: Native Host Execution
 
-#### Step 1: Compile the C++17 DPI Engine
-
-Ensure you have `g++` (GCC 9+ or MinGW on Windows) installed:
-
-```bash
-cd Packet_analyzer
-
-# On Windows (PowerShell / MinGW):
-g++ -std=c++17 -O2 -I include -o dpi_engine.exe src/dpi_mt.cpp src/pcap_reader.cpp src/packet_parser.cpp src/sni_extractor.cpp src/types.cpp
-
-# On Linux / macOS:
-g++ -std=c++17 -pthread -O2 -I include -o dpi_engine src/dpi_mt.cpp src/pcap_reader.cpp src/packet_parser.cpp src/sni_extractor.cpp src/types.cpp
-
-# Verify compilation
-./dpi_engine --help  # (or .\dpi_engine.exe on Windows)
-cd ..
-```
-
-#### Step 2: Configure and Start the FastAPI Backend
+#### Step 1: Configure and Start the FastAPI Backend & Python DPI Engine
 
 ```bash
 cd backend
@@ -433,7 +409,7 @@ cp .env.example .env
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-#### Step 3: Configure and Start the Next.js Frontend
+#### Step 2: Configure and Start the Next.js Frontend
 
 ```bash
 cd ../frontend
@@ -460,10 +436,11 @@ Open [http://localhost:3000](http://localhost:3000) in your browser to begin ana
 | `DATABASE_URL` | `sqlite:///./dpi.db` | PostgreSQL connection string (e.g. `postgresql://user:pass@host:5432/db`). Defaults to SQLite if left empty. |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed web origins. |
 | `DPI_API_KEY` | *(Empty)* | Optional shared secret required in `X-API-Key` headers for production security. |
-| `GROQ_API_KEY` | *(Optional)* | API key for ultra-fast LPU inference via Groq (`llama-3.3-70b-versatile`). |
+| `GROQ_API_KEY` | *(Optional)* | API key for ultra-fast LPU inference via Groq. |
 | `GEMINI_API_KEY` | *(Optional)* | API key for Google Gemini model fallback. |
 | `OPENAI_API_KEY` | *(Optional)* | API key for OpenAI model fallback. |
-| `DPI_ENGINE_PATH`| *(Auto-detected)* | Path to the compiled C++ executable binary. |
+| `DPI_NUM_LBS` | `2` | Number of load balancer shards in the Python DPI engine. |
+| `DPI_FPS_PER_LB` | `2` | Number of Fast Path shards per load balancer. |
 
 ### Frontend Environment (`frontend/.env.local`)
 
@@ -480,15 +457,18 @@ The repository includes automated end-to-end and unit test suites:
 ```bash
 cd backend
 
+# Run Python engine & security unit tests
+pytest -v
+
 # Run comprehensive 7-stage end-to-end verification suite
 python test_e2e_verification.py
 ```
 
 ### Verification Coverage:
 1. **Database Table Initialization**: Confirms SQLAlchemy creates `captures`, `firewall_rules`, `threat_events`, and `chat_messages` tables and seeds default ACL policies.
-2. **Health & Subprocess Readiness**: Validates `/health` and verifies that the compiled C++ engine is discoverable and executable.
-3. **Firewall Rules CRUD**: Tests creating, toggling, deleting, and fetching database rules.
-4. **C++ Engine Execution & Telemetry**: Feeds `test_dpi.pcap` through the C++ engine with active rules, verifying drop counts and generated JSON telemetry.
+2. **Health & Engine Readiness**: Validates `/health` and confirms the in-process Python DPI engine and sample PCAP are available.
+3. **Firewall Rules CRUD & Isolation**: Tests creating, toggling, deleting, and multi-tenant isolation of database rules.
+4. **Python DPI Engine Execution & Telemetry**: Feeds `data/test_dpi.pcap` through `app.engine` with active rules, verifying drop counts, SNI classification, and DB fallback.
 5. **Wireshark Dissection & Hex Dump**: Validates protocol hierarchy dissection, Ethernet/IP/TCP headers, and ASCII/Hex dump alignments.
 6. **Filtered PCAP Export**: Confirms sanitized output PCAP exists and is downloadable.
 7. **AI Copilot Streaming**: Verifies Server-Sent Events (SSE) streaming output and structured markdown responses.

@@ -9,9 +9,9 @@ This guide walks you through deploying the full-stack DPI Engine and NetCopilot 
 | Component | Technology | Recommended Host | Notes |
 | :--- | :--- | :--- | :--- |
 | **Frontend** | Next.js 16 (App Router), Tailwind CSS v4, TypeScript | **Vercel** | Edge CDN, zero-config SSR, telemetry UI |
-| **Backend** | FastAPI, Python 3.11, Uvicorn, SSE Streaming | **Render / Railway / Fly.io / Docker** | Compiles C++ DPI engine via GCC |
-| **Database** | PostgreSQL 16 (SQLAlchemy 2.0 ORM) | **Supabase / Render Postgres / Docker** | Stores PCAP telemetry, ACL rules, threat logs |
-| **DPI Engine** | C++17 (Multi-threaded with Load Balancers & Fast Path) | Included in Backend container | Ultra-fast native packet parsing |
+| **Backend** | FastAPI, Python 3.11, Uvicorn, SSE Streaming | **Render / Railway / Fly.io / Docker** | Runs the pure-Python multi-shard DPI engine in-process |
+| **Database** | PostgreSQL 16 (SQLAlchemy 2.0 ORM) | **Supabase / Render Postgres / Docker** | Stores PCAP telemetry, ACL rules, threat logs, chat history |
+| **DPI Engine** | Python (`app.engine`, `struct` + `memoryview`, `ProcessPoolExecutor`) | Included in Backend process | Zero-C++-dependency packet parsing, SNI extraction & flow filtering |
 
 ---
 
@@ -100,19 +100,11 @@ To deploy both Frontend and Backend on any Ubuntu/Debian Linux server with a sin
 
 ## 4. Local Development Run
 
-### Terminal 1: Compile & Launch FastAPI Backend
+### Terminal 1: Launch FastAPI Backend & Python DPI Engine
 ```bash
-# Windows (MinGW g++)
-cd Packet_analyzer
-g++ -std=c++17 -O2 -I include -o dpi_engine.exe src/dpi_mt.cpp src/pcap_reader.cpp src/packet_parser.cpp src/sni_extractor.cpp src/types.cpp
-cd ../backend
+cd backend
+pip install -r requirements.txt
 python -m uvicorn app.main:app --reload --port 8000
-
-# Linux / macOS
-cd Packet_analyzer
-g++ -std=c++17 -pthread -O2 -I include -o dpi_engine src/dpi_mt.cpp src/pcap_reader.cpp src/packet_parser.cpp src/sni_extractor.cpp src/types.cpp
-cd ../backend
-python3 -m uvicorn app.main:app --reload --port 8000
 ```
 
 ### Terminal 2: Launch Next.js Frontend

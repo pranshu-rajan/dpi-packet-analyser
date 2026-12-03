@@ -36,7 +36,7 @@ export const RuleManagerModal: React.FC<RuleManagerModalProps> = ({
   loading,
 }) => {
   const [rules, setRules] = useState<FilterRule[]>(initialRules);
-  const [ruleType, setRuleType] = useState<'ip' | 'app' | 'domain'>('app');
+  const [ruleType, setRuleType] = useState<'ip' | 'app' | 'domain' | 'port'>('app');
   const [ruleValue, setRuleValue] = useState<string>('YouTube');
   const [ruleDesc, setRuleDesc] = useState<string>('');
 
@@ -87,7 +87,7 @@ export const RuleManagerModal: React.FC<RuleManagerModalProps> = ({
             <Sliders className="h-5 w-5 text-amber-400" />
             <div>
               <h2 className="text-base font-bold text-white">Dynamic Firewall &amp; DPI Rule Engine</h2>
-              <p className="text-xs text-slate-400">Configure real-time packet dropping rules for the C++ multi-threaded engine.</p>
+              <p className="text-xs text-slate-400">Configure real-time packet dropping rules for the Python multi-shard DPI engine.</p>
             </div>
           </div>
           <button
@@ -110,7 +110,7 @@ export const RuleManagerModal: React.FC<RuleManagerModalProps> = ({
               <select
                 value={ruleType}
                 onChange={(e) => {
-                  const t = e.target.value as 'ip' | 'app' | 'domain';
+                  const t = e.target.value as 'ip' | 'app' | 'domain' | 'port';
                   setRuleType(t);
                   if (t === 'app') setRuleValue('YouTube');
                   else setRuleValue('');
@@ -118,8 +118,9 @@ export const RuleManagerModal: React.FC<RuleManagerModalProps> = ({
                 className="w-full rounded-lg border border-slate-800 bg-slate-950 py-1.5 px-2.5 text-xs text-slate-200 focus:border-cyan-500 focus:outline-none"
               >
                 <option value="app">Application</option>
-                <option value="domain">Domain / SNI Substring</option>
+                <option value="domain">Domain / SNI / Wildcard</option>
                 <option value="ip">Source / Destination IP</option>
+                <option value="port">TCP / UDP Port</option>
               </select>
             </div>
 
@@ -139,7 +140,13 @@ export const RuleManagerModal: React.FC<RuleManagerModalProps> = ({
               ) : (
                 <input
                   type="text"
-                  placeholder={ruleType === 'ip' ? '192.168.1.50' : 'tiktok.com'}
+                  placeholder={
+                    ruleType === 'ip'
+                      ? '192.168.1.50'
+                      : ruleType === 'port'
+                      ? '443'
+                      : 'tiktok.com or *.tiktok.com'
+                  }
                   value={ruleValue}
                   onChange={(e) => setRuleValue(e.target.value)}
                   className="w-full rounded-lg border border-slate-800 bg-slate-950 py-1.5 px-2.5 text-xs text-slate-200 placeholder-slate-600 focus:border-cyan-500 focus:outline-none font-mono"

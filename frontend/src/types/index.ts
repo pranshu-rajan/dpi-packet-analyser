@@ -1,7 +1,8 @@
 export interface FilterRule {
   id: string;
-  type: 'ip' | 'app' | 'domain';
+  type: 'ip' | 'app' | 'domain' | 'port';
   value: string;
+  action?: 'drop' | 'alert' | 'pass';
   enabled: boolean;
   description?: string;
 }
@@ -51,6 +52,8 @@ export interface AnalysisResponse {
   filename: string;
   file_size_bytes: number;
   timestamp: string;
+  duration_ms?: number;
+  throughput_mbps?: number;
   summary: SummaryStats;
   thread_stats: ThreadStats;
   applications: ApplicationBreakdown[];

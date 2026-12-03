@@ -85,7 +85,7 @@ def run_verification():
         print(f"  ✓ GET /api/rules/presets -> {len(r_presets.json())} presets loaded")
 
         # 4. DPI Engine Execution & Database Telemetry Storage
-        print("\n[TEST 4/7] C++ Multi-Threaded DPI Engine & DB Persistence")
+        print("\n[TEST 4/7] Python Multi-Shard DPI Engine & DB Persistence")
         # Execute sample PCAP with blocking rule for YouTube
         filter_rules = [{"id": "rule-yt", "type": "app", "value": "YouTube", "enabled": True}]
         import json

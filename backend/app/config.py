@@ -11,24 +11,25 @@ load_dotenv(WORKSPACE_DIR / ".env")
 load_dotenv(BASE_DIR / ".env")
 load_dotenv()
 
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+
 PACKET_ANALYZER_DIR = WORKSPACE_DIR / "Packet_analyzer"
-SAMPLE_PCAP_PATH = PACKET_ANALYZER_DIR / "test_dpi.pcap"
+_BACKEND_SAMPLE_PCAP = BASE_DIR / "data" / "test_dpi.pcap"
+SAMPLE_PCAP_PATH = _BACKEND_SAMPLE_PCAP if _BACKEND_SAMPLE_PCAP.exists() else (PACKET_ANALYZER_DIR / "test_dpi.pcap")
 
 UPLOADS_DIR = BASE_DIR / "uploads"
 OUTPUTS_DIR = BASE_DIR / "outputs"
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Determine DPI engine executable path
-env_engine_path = os.getenv("DPI_ENGINE_PATH")
-if env_engine_path and Path(env_engine_path).exists():
-    DPI_ENGINE_PATH = Path(env_engine_path)
-else:
-    exe_candidate = PACKET_ANALYZER_DIR / ("dpi_engine.exe" if os.name == "nt" else "dpi_engine")
-    if not exe_candidate.exists():
-        # fallback to looking in base dir
-        exe_candidate = BASE_DIR / ("dpi_engine.exe" if os.name == "nt" else "dpi_engine")
-    DPI_ENGINE_PATH = exe_candidate
+DPI_ENGINE_MODE = os.getenv("DPI_ENGINE_MODE", "python-multi-shard")
+DPI_NUM_LBS = max(1, int(os.getenv("DPI_NUM_LBS", 2)))
+DPI_FPS_PER_LB = max(1, int(os.getenv("DPI_FPS_PER_LB", 2)))
+
+MAX_UPLOAD_SIZE_MB = max(1, int(os.getenv("MAX_UPLOAD_SIZE_MB", 50)))
+MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
+MAX_ANALYSIS_CACHE = max(5, int(os.getenv("MAX_ANALYSIS_CACHE", 50)))
 
 PORT = int(os.getenv("PORT", 8000))
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -45,6 +46,12 @@ else:
 
 DPI_API_KEY = os.getenv("DPI_API_KEY", "").strip()
 SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+ALLOW_UNVERIFIED_JWT = (
+    os.getenv("ALLOW_UNVERIFIED_JWT", "true" if ENVIRONMENT != "production" else "false")
+    .strip()
+    .lower()
+    == "true"
+)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")

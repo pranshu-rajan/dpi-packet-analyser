@@ -8,14 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from app.main import app
 from app.services.dpi_runner import DPIRunnerService
 from app.services.packet_inspector import PacketInspectorService
-from app.config import SAMPLE_PCAP_PATH, DPI_ENGINE_PATH
+from app.config import SAMPLE_PCAP_PATH
 from app.models.schemas import FilterRule
 
 def run_tests():
     print("--- 1. Testing Engine Availability ---")
     status = DPIRunnerService.get_engine_status()
     print("Engine status:", status)
-    assert status["available"], f"Engine not found at {DPI_ENGINE_PATH}"
+    assert status["available"], "Python DPI Engine not available"
     assert status["sample_pcap_available"], f"Sample PCAP not found at {SAMPLE_PCAP_PATH}"
 
     print("\n--- 2. Testing DPI Runner on Sample PCAP with Rules ---")

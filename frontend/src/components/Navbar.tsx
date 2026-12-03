@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { Shield, Upload, Download, Sliders, Bot, RefreshCw, Database, LogIn, LogOut, User as UserIcon } from 'lucide-react';
+import { Shield, Upload, Download, Sliders, Bot, RefreshCw, Database, LogIn, LogOut } from 'lucide-react';
 import { AnalysisResponse, FilterRule } from '@/types';
 import { ThemeToggle } from './ThemeToggle';
 import { useAuth } from '@/context/AuthContext';
@@ -59,7 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="flex items-center space-x-2">
               <span className="font-bold text-lg tracking-tight text-white">DPI Engine</span>
               <span className="rounded-md bg-cyan-950/80 border border-cyan-800 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-400 uppercase tracking-wider">
-                v2.0 MT
+                v3.0
               </span>
             </div>
             <p className="text-xs text-slate-400 hidden sm:block">

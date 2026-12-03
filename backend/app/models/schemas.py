@@ -3,8 +3,9 @@ from pydantic import BaseModel, Field
 
 class FilterRule(BaseModel):
     id: str = Field(..., description="Unique rule ID")
-    type: str = Field(..., description="Rule type: 'ip', 'app', or 'domain'")
-    value: str = Field(..., description="Target value to block (e.g., 192.168.1.1, YouTube, netflix.com)")
+    type: str = Field(..., description="Rule type: 'ip', 'app', 'domain', or 'port'")
+    value: str = Field(..., description="Target value to block (e.g., 192.168.1.1, YouTube, netflix.com, 8080)")
+    action: str = Field(default="drop", description="Action: 'drop', 'alert', or 'pass'")
     enabled: bool = Field(default=True, description="Whether this rule is active")
     description: Optional[str] = Field(default=None, description="User note or reason for blocking")
 
@@ -47,6 +48,8 @@ class AnalysisResponse(BaseModel):
     filename: str
     file_size_bytes: int
     timestamp: str
+    duration_ms: float = 0.0
+    throughput_mbps: float = 0.0
     summary: SummaryStats
     thread_stats: ThreadStats
     applications: List[ApplicationBreakdown]

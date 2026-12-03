@@ -13,23 +13,6 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up C++ Compiler (GCC)
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential g++
-
-    - name: Compile Core C++ DPI Engine
-      run: |
-        cd Packet_analyzer
-        g++ -std=c++17 -pthread -O2 -I include -o dpi_engine \
-            src/dpi_mt.cpp \
-            src/pcap_reader.cpp \
-            src/packet_parser.cpp \
-            src/sni_extractor.cpp \
-            src/types.cpp
-        chmod +x dpi_engine
-        ./dpi_engine test_dpi.pcap filtered_ci.pcap --json-output test_ci.json
-
     - name: Set up Python 3.11
       uses: actions/setup-python@v5
       with:
@@ -39,13 +22,20 @@ jobs:
       run: |
         cd backend
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        pip install -r requirements.txt pytest
 
-    - name: Run Backend Integration Tests
+    - name: Smoke Test Pure-Python DPI Engine CLI
       run: |
-        python backend/test_backend.py
-        python backend/test_chat_stream.py
-        python backend/test_e2e_verification.py
+        cd backend
+        python -m app.engine data/test_dpi.pcap outputs/filtered_ci.pcap --json-output outputs/test_ci.json
+
+    - name: Run Python Unit & Integration Tests
+      run: |
+        cd backend
+        pytest tests/ -v
+        python test_backend.py
+        python test_chat_stream.py
+        python test_e2e_verification.py
 
     - name: Set up Node.js 20
       uses: actions/setup-node@v4

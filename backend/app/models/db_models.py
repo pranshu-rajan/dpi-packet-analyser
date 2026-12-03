@@ -10,6 +10,7 @@ class CaptureRecord(Base):
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(64), nullable=True, index=True)
     filename = Column(String(255), nullable=False)
+    file_path = Column(String(512), nullable=True)
     file_size_bytes = Column(BigInteger, default=0)
     total_packets = Column(Integer, default=0)
     processed_packets = Column(Integer, default=0)
@@ -20,8 +21,12 @@ class CaptureRecord(Base):
     top_domains = Column(JSON, default=list)
     top_talkers = Column(JSON, default=list)
     summary_metrics = Column(JSON, default=dict)
+    thread_stats = Column(JSON, default=dict)
+    threat_score = Column(Integer, default=0)
+    threat_indicators = Column(JSON, default=list)
+    active_rules = Column(JSON, default=list)
     status = Column(String(32), default="completed")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
     threat_events = relationship("ThreatEventModel", back_populates="capture", cascade="all, delete-orphan")
     chat_messages = relationship("ChatMessageModel", back_populates="capture", cascade="all, delete-orphan")
@@ -44,7 +49,7 @@ class ThreatEventModel(Base):
     __tablename__ = "threat_events"
 
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
-    capture_id = Column(String(64), ForeignKey("captures.id", ondelete="CASCADE"), nullable=True)
+    capture_id = Column(String(64), ForeignKey("captures.id", ondelete="CASCADE"), nullable=True, index=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
     severity = Column(String(32), default="medium") # critical, high, medium, low
     threat_type = Column(String(64), nullable=False)
@@ -60,9 +65,9 @@ class ChatMessageModel(Base):
 
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(64), nullable=True, index=True)
-    capture_id = Column(String(64), ForeignKey("captures.id", ondelete="CASCADE"), nullable=True)
+    capture_id = Column(String(64), ForeignKey("captures.id", ondelete="CASCADE"), nullable=True, index=True)
     role = Column(String(32), nullable=False) # user, assistant
     content = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
     capture = relationship("CaptureRecord", back_populates="chat_messages")
