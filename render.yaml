@@ -7,18 +7,37 @@ services:
     plan: starter
     healthCheckPath: /health
     envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
       - key: PORT
         value: 8000
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: ALLOW_UNVERIFIED_JWT
+        value: false
+      - key: DPI_API_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-      - key: DPI_API_KEY
-        sync: false
-
+      - key: DPI_ENGINE_MODE
+        value: python-multi-shard
+      - key: DPI_NUM_LBS
+        value: 2
+      - key: DPI_FPS_PER_LB
+        value: 2
+      - key: MAX_UPLOAD_SIZE_MB
+        value: 50
+      - key: MAX_ANALYSIS_CACHE
+        value: 50

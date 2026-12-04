@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { AnalysisResponse, FilterRule } from '@/types';
 import {
   analyzeSample,
@@ -11,37 +11,57 @@ import {
   getCaptureSession,
 } from '@/lib/api';
 import { Navbar } from '@/components/Navbar';
+import { WorkflowHeader } from '@/components/WorkflowHeader';
 import { MetricCards } from '@/components/MetricCards';
+import { PipelineFlowMap } from '@/components/PipelineFlowMap';
 import { TrafficAnalytics } from '@/components/TrafficAnalytics';
 import { PacketDissector } from '@/components/PacketDissector';
 import { RuleManagerModal } from '@/components/RuleManagerModal';
 import { AICopilotDrawer } from '@/components/AICopilotDrawer';
 import { CaptureHistoryModal } from '@/components/CaptureHistoryModal';
-import { Sparkles, AlertCircle, Clock3, FileArchive, ShieldCheck } from 'lucide-react';
+import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
+import { Sparkles, AlertCircle, UploadCloud, RefreshCw, X } from 'lucide-react';
 
 export default function Dashboard() {
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [rules, setRules] = useState<FilterRule[]>([]);
+
   const [ruleModalOpen, setRuleModalOpen] = useState<boolean>(false);
   const [historyModalOpen, setHistoryModalOpen] = useState<boolean>(false);
   const [copilotOpen, setCopilotOpen] = useState<boolean>(false);
+  const [pendingCopilotPrompt, setPendingCopilotPrompt] = useState<string | null>(null);
+
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [globalDragActive, setGlobalDragActive] = useState<boolean>(false);
 
-  const getErrorMessage = (error: unknown, fallback: string) =>
-    error instanceof Error ? error.message : fallback;
+  // Cross-filtering state linking Analytics & Pipeline -> PacketDissector
+  const [crossFilterQuery, setCrossFilterQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'FORWARDED' | 'DROPPED'>('ALL');
 
-  const showNotification = (msg: string) => {
+  const getErrorMessage = (err: unknown, fallback: string) =>
+    err instanceof Error ? err.message : fallback;
+
+  const showNotification = useCallback((msg: string) => {
     setActionNotice(msg);
-    setTimeout(() => setActionNotice(null), 4000);
+  }, []);
+
+  useEffect(() => {
+    if (!actionNotice) return;
+    const timer = window.setTimeout(() => setActionNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [actionNotice]);
+
+  const jumpToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const loadSample = async () => {
     setLoading(true);
     setError(null);
     try {
-      // Load persistent rules from database first
       let currentRules = rules;
       try {
         const dbRules = await getDatabaseRules();
@@ -60,7 +80,12 @@ export default function Dashboard() {
       }
     } catch (err: unknown) {
       console.error(err);
-      setError(getErrorMessage(err, 'Failed to analyze sample capture. Ensure FastAPI backend is running on port 8000.'));
+      setError(
+        getErrorMessage(
+          err,
+          'Failed to analyze sample capture. Ensure the FastAPI backend is running on port 8000.'
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -73,7 +98,9 @@ export default function Dashboard() {
       const data = await uploadAndAnalyze(file, rules);
       setAnalysis(data);
       setRules(data.active_rules || rules);
-      showNotification(`Uploaded, analyzed, and stored ${file.name} in PostgreSQL!`);
+      setCrossFilterQuery('');
+      setStatusFilter('ALL');
+      showNotification(`Analyzed ${file.name} (${data.summary.total_packets.toLocaleString()} packets) and saved to PostgreSQL.`);
     } catch (err: unknown) {
       console.error(err);
       setError(getErrorMessage(err, 'Failed to upload and analyze PCAP.'));
@@ -85,24 +112,24 @@ export default function Dashboard() {
   const handleSaveAndApplyRules = async (updatedRules: FilterRule[]) => {
     if (!analysis) return;
     setLoading(true);
+    setError(null);
     try {
-      // 1. Persist rules to PostgreSQL
       try {
         await bulkSyncDatabaseRules(updatedRules);
       } catch (dbErr) {
         console.warn('Database rule sync warning:', dbErr);
       }
 
-      // 2. Re-filter the capture with the Python DPI engine
       const data = await refilterCapture(analysis.analysis_id, updatedRules);
       setAnalysis(data);
       setRules(data.active_rules || updatedRules);
       setRuleModalOpen(false);
-      const droppedDelta = data.summary.dropped;
-      showNotification(`Firewall rules persisted to database & applied! Dropped ${droppedDelta} packet(s).`);
+      showNotification(
+        `Rules saved & applied. Dropped ${data.summary.dropped.toLocaleString()} packet(s).`
+      );
     } catch (err: unknown) {
       console.error(err);
-      setError(getErrorMessage(err, 'Failed to apply rules and refilter.'));
+      setError(getErrorMessage(err, 'Failed to apply rules and refilter capture.'));
     } finally {
       setLoading(false);
     }
@@ -114,7 +141,9 @@ export default function Dashboard() {
     try {
       const data = await getCaptureSession(analysisId);
       setAnalysis(data);
-      showNotification(`Loaded capture session ${analysisId.substring(0, 8)} from database.`);
+      setCrossFilterQuery('');
+      setStatusFilter('ALL');
+      showNotification(`Loaded session ${data.filename} from PostgreSQL.`);
     } catch (err) {
       console.error(err);
       setError('Failed to load selected capture from database.');
@@ -123,23 +152,76 @@ export default function Dashboard() {
     }
   };
 
-  // Initial load: run sample capture
   useEffect(() => {
     const timer = window.setTimeout(() => void loadSample(), 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Global window drag-and-drop for .pcap / .cap files
+  useEffect(() => {
+    let dragCounter = 0;
+    const onDragEnter = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        dragCounter += 1;
+        setGlobalDragActive(true);
+      }
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    const onDragLeave = () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) setGlobalDragActive(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      dragCounter = 0;
+      setGlobalDragActive(false);
+      const file = e.dataTransfer?.files?.[0];
+      if (file && /\.(pcap|cap)$/i.test(file.name)) {
+        e.preventDefault();
+        void handleFileUpload(file);
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rules]);
+
   const handleQuickBlockDomain = (domain: string) => {
     const newRule: FilterRule = {
       id: `rule-quick-${Date.now()}`,
       type: 'domain',
       value: domain,
+      action: 'drop',
       enabled: true,
       description: `Quick block for domain ${domain}`,
     };
-    const updated = [...rules, newRule];
-    handleSaveAndApplyRules(updated);
+    void handleSaveAndApplyRules([...rules, newRule]);
+  };
+
+  const handleQuickUnblockDomain = (domain: string) => {
+    const lower = domain.toLowerCase();
+    const updated = rules.map((r) =>
+      r.enabled &&
+      r.type === 'domain' &&
+      (lower.includes(r.value.toLowerCase()) ||
+        (r.value.startsWith('*.') && lower.endsWith(r.value.slice(1).toLowerCase())))
+        ? { ...r, enabled: false }
+        : r
+    );
+    void handleSaveAndApplyRules(updated);
   };
 
   const handleQuickBlockApp = (app: string) => {
@@ -147,123 +229,181 @@ export default function Dashboard() {
       id: `rule-quick-${Date.now()}`,
       type: 'app',
       value: app,
+      action: 'drop',
       enabled: true,
       description: `Quick block for app ${app}`,
     };
-    const updated = [...rules, newRule];
-    handleSaveAndApplyRules(updated);
+    void handleSaveAndApplyRules([...rules, newRule]);
+  };
+
+  const handleQuickUnblockApp = (app: string) => {
+    const updated = rules.map((r) =>
+      r.enabled && r.type === 'app' && r.value.toLowerCase() === app.toLowerCase()
+        ? { ...r, enabled: false }
+        : r
+    );
+    void handleSaveAndApplyRules(updated);
   };
 
   const handleApplySuggestedRule = (rule: FilterRule) => {
-    const updated = [...rules, rule];
-    handleSaveAndApplyRules(updated);
+    void handleSaveAndApplyRules([...rules, rule]);
+  };
+
+  const handleCrossFilter = (query: string) => {
+    setCrossFilterQuery(query);
+    if (query) {
+      jumpToSection('dissector-section');
+    }
+  };
+
+  const handleStatusFilter = (status: 'ALL' | 'FORWARDED' | 'DROPPED') => {
+    setStatusFilter(status);
+    jumpToSection('dissector-section');
+  };
+
+  const handleInvestigateThreat = (prompt: string) => {
+    setPendingCopilotPrompt(prompt);
+    setCopilotOpen(true);
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
-      
-      {/* Top Navigation */}
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+      {/* Global Drag-and-Drop Overlay */}
+      {globalDragActive && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/90 p-6 backdrop-blur-xs">
+          <div className="flex max-w-md flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-accent bg-surface p-10 text-center shadow-2xl">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <UploadCloud className="h-6 w-6" />
+            </div>
+            <h2 className="text-base font-semibold text-ink">Drop PCAP Capture to Inspect</h2>
+            <p className="text-xs text-ink-muted">
+              Supports standard <code className="font-mono text-ink">.pcap</code> and{' '}
+              <code className="font-mono text-ink">.cap</code> files up to 50 MB.
+            </p>
+          </div>
+        </div>
+      )}
+
       <Navbar
         analysis={analysis}
         loading={loading}
         rules={rules}
-        onLoadSample={loadSample}
         onFileUpload={handleFileUpload}
         onOpenRules={() => setRuleModalOpen(true)}
         onOpenHistory={() => setHistoryModalOpen(true)}
-        onToggleCopilot={() => setCopilotOpen(!copilotOpen)}
+        onToggleCopilot={() => setCopilotOpen((open) => !open)}
         copilotOpen={copilotOpen}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        
-        {/* Notification Toast */}
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+        {/* Toast Notice */}
         {actionNotice && (
-          <div className="rounded-xl border border-cyan-500/40 bg-cyan-950/80 px-4 py-3 text-xs text-cyan-200 shadow-[0_0_20px_rgba(6,182,212,0.2)] flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Sparkles className="h-4 w-4 text-cyan-400 shrink-0" />
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-2.5 text-xs text-ink"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-accent" />
               <span>{actionNotice}</span>
             </div>
-            <button onClick={() => setActionNotice(null)} className="text-cyan-400 hover:text-white text-xs">
-              Dismiss
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              aria-label="Dismiss notification"
+              className="rounded p-1 text-ink-muted hover:text-ink"
+            >
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
-        {/* Global Error Alert */}
+        {/* Error Banner with Recovery Action */}
         {error && (
-          <div className="rounded-xl border border-rose-800/80 bg-rose-950/60 p-4 text-xs text-rose-200 flex items-start space-x-3">
-            <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <span className="font-semibold">Operation Error:</span>
-              <p>{error}</p>
-            </div>
-          </div>
-        )}
-
-        {/* Capture Metadata Header Card */}
-        {analysis && (
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4 sm:p-5 backdrop-blur-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center space-x-3.5">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
-                <FileArchive className="h-5 w-5" />
-              </div>
+          <div
+            role="alert"
+            className="flex flex-col justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft p-4 text-xs text-danger sm:flex-row sm:items-center"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-base font-bold text-white tracking-tight">{analysis.filename}</h1>
-                  <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
-                    Live Session
-                  </span>
-                </div>
-                <div className="flex items-center space-x-3 text-xs text-slate-400 mt-0.5 font-mono">
-                  <span>ID: {analysis.analysis_id}</span>
-                  <span>•</span>
-                  <span>{(analysis.file_size_bytes / 1024).toFixed(1)} KB</span>
-                </div>
+                <p className="font-semibold">Backend / Inspection Error</p>
+                <p className="mt-0.5 text-ink">{error}</p>
               </div>
             </div>
-
-            <div className="flex items-center space-x-4 self-stretch sm:self-auto justify-between sm:justify-end border-t border-slate-800/80 sm:border-0 pt-3 sm:pt-0">
-              <div className="text-right">
-                <div className="flex items-center space-x-1.5 text-xs text-slate-400">
-                  <Clock3 className="h-3.5 w-3.5 text-slate-400" />
-                  <span>{analysis.timestamp}</span>
-                </div>
-                <span className="text-[11px] text-slate-500">Inspection Finished</span>
-              </div>
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400" title="DPI Core Active">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => void loadSample()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-danger/40 bg-surface px-3 py-1.5 text-xs font-semibold text-danger hover:opacity-90"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </button>
           </div>
         )}
 
-        {/* 1. Key Telemetry Metrics */}
-        <MetricCards analysis={analysis} />
-
-        {/* 2. Applications, SNI Domains, and Threat Radar */}
-        <TrafficAnalytics
+        {/* Guided Workflow & Dropzone */}
+        <WorkflowHeader
           analysis={analysis}
-          onQuickBlockDomain={handleQuickBlockDomain}
-          onQuickBlockApp={handleQuickBlockApp}
+          rules={rules}
+          loading={loading}
+          onFileUpload={handleFileUpload}
+          onLoadSample={loadSample}
+          onOpenRules={() => setRuleModalOpen(true)}
+          onOpenHistory={() => setHistoryModalOpen(true)}
+          onJumpToSection={jumpToSection}
         />
 
-        {/* 3. Wireshark-Style Packet Dissector & Hex Dump */}
-        <PacketDissector analysisId={analysis?.analysis_id} />
+        {/* Telemetry Body */}
+        {loading && !analysis ? (
+          <DashboardSkeleton />
+        ) : (
+          <>
+            <MetricCards analysis={analysis} onFilterStatus={handleStatusFilter} />
 
+            <PipelineFlowMap
+              analysis={analysis}
+              onSelectStatusFilter={handleStatusFilter}
+            />
+
+            <TrafficAnalytics
+              analysis={analysis}
+              activeCrossFilter={crossFilterQuery}
+              onCrossFilter={handleCrossFilter}
+              onQuickBlockDomain={handleQuickBlockDomain}
+              onQuickUnblockDomain={handleQuickUnblockDomain}
+              onQuickBlockApp={handleQuickBlockApp}
+              onQuickUnblockApp={handleQuickUnblockApp}
+              onInvestigateThreat={handleInvestigateThreat}
+            />
+
+            <PacketDissector
+              key={analysis?.analysis_id || 'initial'}
+              analysisId={analysis?.analysis_id}
+              refreshKey={analysis?.timestamp}
+              searchQuery={crossFilterQuery}
+              onSearchQueryChange={setCrossFilterQuery}
+              statusFilter={statusFilter}
+              onStatusFilterChange={setStatusFilter}
+              onClearExternalFilters={() => {
+                setCrossFilterQuery('');
+                setStatusFilter('ALL');
+              }}
+            />
+          </>
+        )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-800 bg-slate-950/80 py-4 text-center text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>DPI Engine Platform v3.0 • Multi-Shard Packet Dissection &amp; Containment</span>
-          <span className="text-slate-400 font-mono">Python DPI Core • FastAPI • Next.js • Tailwind CSS • PostgreSQL / Supabase • NetCopilot AI</span>
+      <footer className="border-t border-line bg-surface py-4 text-xs text-ink-muted">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6 lg:px-8">
+          <span>DPI Workbench v3.0 · Layer-7 Inspection &amp; Policy Enforcement</span>
+          <span className="font-mono text-[11px] text-ink-subtle">
+            Python DPI Core · FastAPI · Next.js · Tailwind CSS · PostgreSQL / Supabase
+          </span>
         </div>
       </footer>
 
-      {/* Firewall Rules Modal */}
       <RuleManagerModal
+        key={ruleModalOpen ? 'rules-open' : 'rules-closed'}
         isOpen={ruleModalOpen}
         onClose={() => setRuleModalOpen(false)}
         rules={rules}
@@ -271,7 +411,6 @@ export default function Dashboard() {
         loading={loading}
       />
 
-      {/* Capture Telemetry & History Modal */}
       <CaptureHistoryModal
         isOpen={historyModalOpen}
         onClose={() => setHistoryModalOpen(false)}
@@ -279,14 +418,14 @@ export default function Dashboard() {
         activeAnalysisId={analysis?.analysis_id}
       />
 
-      {/* AI Copilot Drawer */}
       <AICopilotDrawer
         isOpen={copilotOpen}
         onClose={() => setCopilotOpen(false)}
         analysis={analysis}
         onApplySuggestedRule={handleApplySuggestedRule}
+        pendingPrompt={pendingCopilotPrompt}
+        onPendingPromptConsumed={() => setPendingCopilotPrompt(null)}
       />
-
     </div>
   );
 }

@@ -15,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DPI Engine v2.0 | Deep Packet Inspection & AI Copilot Platform",
-  description: "High-performance multi-threaded Deep Packet Inspection platform with Wireshark-grade packet dissection, dynamic firewall orchestration, and streaming NetCopilot AI.",
+  title: "DPI Workbench v3.0 | Deep Packet Inspection & NetCopilot",
+  description:
+    "Inspect encrypted TLS SNI, HTTP, and DNS traffic without decryption, enforce Layer-7 firewall policies, dissect bytes Wireshark-style, and export clean .pcap captures.",
 };
 
 export default function RootLayout({

@@ -1,19 +1,38 @@
 'use client';
 
 import React from 'react';
-import { Globe, Radio, AlertOctagon, CheckCircle } from 'lucide-react';
+import {
+  Globe,
+  Radio,
+  AlertOctagon,
+  CheckCircle,
+  Filter,
+  Bot,
+  ShieldBan,
+  ShieldCheck,
+} from 'lucide-react';
 import { AnalysisResponse } from '@/types';
 
 interface TrafficAnalyticsProps {
   analysis: AnalysisResponse | null;
+  activeCrossFilter?: string;
+  onCrossFilter: (query: string) => void;
   onQuickBlockDomain: (domain: string) => void;
+  onQuickUnblockDomain: (domain: string) => void;
   onQuickBlockApp: (app: string) => void;
+  onQuickUnblockApp: (app: string) => void;
+  onInvestigateThreat?: (prompt: string) => void;
 }
 
 export const TrafficAnalytics: React.FC<TrafficAnalyticsProps> = ({
   analysis,
+  activeCrossFilter,
+  onCrossFilter,
   onQuickBlockDomain,
+  onQuickUnblockDomain,
   onQuickBlockApp,
+  onQuickUnblockApp,
+  onInvestigateThreat,
 }) => {
   if (!analysis) return null;
 
@@ -23,77 +42,127 @@ export const TrafficAnalytics: React.FC<TrafficAnalyticsProps> = ({
     switch (sev.toLowerCase()) {
       case 'critical':
       case 'high':
-        return 'bg-red-500/10 text-red-400 border-red-500/30';
+        return 'border-danger/30 bg-danger-soft text-danger';
       case 'medium':
-        return 'bg-amber-500/10 text-amber-400 border-amber-500/30';
+        return 'border-warning/30 bg-warning-soft text-warning';
       case 'low':
-        return 'bg-blue-500/10 text-blue-400 border-blue-500/30';
+        return 'border-signal/30 bg-signal-soft text-signal';
       default:
-        return 'bg-slate-500/10 text-slate-400 border-slate-500/30';
+        return 'border-line bg-surface-raised text-ink-muted';
     }
   };
 
-  const isDomainBlocked = (domain: string) => {
-    return analysis.active_rules.some(
-      r => r.enabled && r.type === 'domain' && domain.toLowerCase().includes(r.value.toLowerCase())
+  const isDomainBlocked = (domain: string) =>
+    analysis.active_rules.some(
+      (r) =>
+        r.enabled &&
+        r.type === 'domain' &&
+        (domain.toLowerCase().includes(r.value.toLowerCase()) ||
+          (r.value.startsWith('*.') && domain.toLowerCase().endsWith(r.value.slice(1).toLowerCase())))
     );
-  };
 
-  const isAppBlocked = (app: string) => {
-    return analysis.active_rules.some(
-      r => r.enabled && r.type === 'app' && app.toLowerCase() === r.value.toLowerCase()
+  const isAppBlocked = (app: string) =>
+    analysis.active_rules.some(
+      (r) => r.enabled && r.type === 'app' && app.toLowerCase() === r.value.toLowerCase()
     );
-  };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      
-      {/* 1. Application Breakdown */}
-      <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-sm backdrop-blur-md">
-        <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-          <div className="flex items-center space-x-2">
-            <Radio className="h-4 w-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold text-white">Application Signatures</h3>
+    <section
+      id="analytics-section"
+      aria-label="Application signatures, TLS SNI domains, and threat diagnostics"
+      className="grid grid-cols-1 gap-5 lg:grid-cols-3"
+    >
+      {/* 1. Application Signatures */}
+      <div className="flex flex-col rounded-2xl border border-line bg-surface p-5">
+        <div className="flex items-center justify-between border-b border-line pb-3">
+          <div className="flex items-center gap-2">
+            <Radio className="h-4 w-4 text-accent" />
+            <h2 className="text-sm font-semibold text-ink">Application Signatures</h2>
           </div>
-          <span className="text-xs text-slate-400 font-mono">{applications.length} detected</span>
+          <span className="font-mono text-xs text-ink-muted tabular-nums">
+            {applications.length} detected
+          </span>
         </div>
 
-        <div className="mt-4 space-y-3 max-h-80 overflow-y-auto pr-1">
+        <p className="mt-2 text-[11px] text-ink-muted">
+          Click any application to filter matching packets below, or toggle blocking.
+        </p>
+
+        <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
           {applications.map((app) => {
             const blocked = isAppBlocked(app.name);
+            const isSelected = activeCrossFilter?.toLowerCase() === app.name.toLowerCase();
+            const canToggleRule = !['HTTPS', 'TCP', 'UDP', 'DNS', 'HTTP', 'Unknown'].includes(
+              app.name
+            );
+
             return (
-              <div key={app.name} className="group rounded-lg border border-slate-800/60 bg-slate-950/40 p-2.5 transition-colors hover:border-slate-700">
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center space-x-2">
-                    <span className="font-medium text-slate-200">{app.name}</span>
+              <div
+                key={app.name}
+                className={`rounded-xl border p-2.5 transition-colors ${
+                  isSelected
+                    ? 'border-accent bg-accent-soft'
+                    : 'border-line bg-surface-raised/60 hover:border-line-strong'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onCrossFilter(isSelected ? '' : app.name)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    title={`Filter Packet Dissector by ${app.name}`}
+                  >
+                    <Filter className={`h-3 w-3 shrink-0 ${isSelected ? 'text-accent' : 'text-ink-subtle'}`} />
+                    <span className="truncate font-medium text-ink">{app.name}</span>
                     {blocked && (
-                      <span className="rounded bg-rose-950 border border-rose-800 px-1 py-0.2 text-[9px] font-bold text-rose-300">
+                      <span className="rounded border border-danger/30 bg-danger-soft px-1.5 py-0.5 font-mono text-[9px] font-bold text-danger">
                         BLOCKED
                       </span>
                     )}
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <span className="text-slate-400 font-mono">{app.count} pkts</span>
-                    <span className="text-cyan-400 font-mono font-medium">{app.percentage}%</span>
-                    {!blocked && !['HTTPS', 'TCP', 'UDP', 'DNS'].includes(app.name) && (
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                      {app.count}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-accent tabular-nums">
+                      {app.percentage}%
+                    </span>
+
+                    {canToggleRule && (
                       <button
-                        onClick={() => onQuickBlockApp(app.name)}
-                        className="opacity-0 group-hover:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium bg-rose-950 border border-rose-700 text-rose-300 hover:bg-rose-900 transition-opacity"
-                        title={`Block all ${app.name} traffic`}
+                        type="button"
+                        onClick={() =>
+                          blocked ? onQuickUnblockApp(app.name) : onQuickBlockApp(app.name)
+                        }
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          blocked
+                            ? 'border-line bg-surface text-ink-muted hover:text-ink'
+                            : 'border-danger/30 bg-danger-soft text-danger hover:opacity-90'
+                        }`}
+                        title={blocked ? `Unblock ${app.name}` : `Block all ${app.name} traffic`}
                       >
-                        Block
+                        {blocked ? (
+                          <>
+                            <ShieldCheck className="h-3 w-3" />
+                            <span>Unblock</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldBan className="h-3 w-3" />
+                            <span>Block</span>
+                          </>
+                        )}
                       </button>
                     )}
                   </div>
                 </div>
-                {/* Progress bar */}
-                <div className="mt-2 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface">
                   <div
                     style={{ width: `${Math.min(100, app.percentage)}%` }}
-                    className={`h-full rounded-full ${
-                      blocked ? 'bg-rose-500' : 'bg-gradient-to-r from-cyan-500 to-blue-500'
-                    }`}
-                  ></div>
+                    className={`h-full rounded-full ${blocked ? 'bg-danger' : 'bg-accent'}`}
+                  />
                 </div>
               </div>
             );
@@ -101,44 +170,69 @@ export const TrafficAnalytics: React.FC<TrafficAnalyticsProps> = ({
         </div>
       </div>
 
-      {/* 2. Detected Domains / SNIs */}
-      <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-sm backdrop-blur-md">
-        <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-          <div className="flex items-center space-x-2">
-            <Globe className="h-4 w-4 text-emerald-400" />
-            <h3 className="text-sm font-semibold text-white">TLS SNI Domains</h3>
+      {/* 2. Extracted TLS SNI & Domains */}
+      <div className="flex flex-col rounded-2xl border border-line bg-surface p-5">
+        <div className="flex items-center justify-between border-b border-line pb-3">
+          <div className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-success" />
+            <h2 className="text-sm font-semibold text-ink">TLS SNI &amp; Hosts</h2>
           </div>
-          <span className="text-xs text-slate-400 font-mono">{detected_snis.length} extracted</span>
+          <span className="font-mono text-xs text-ink-muted tabular-nums">
+            {detected_snis.length} extracted
+          </span>
         </div>
 
-        <div className="mt-4 space-y-2 max-h-80 overflow-y-auto pr-1">
+        <p className="mt-2 text-[11px] text-ink-muted">
+          Hostnames extracted in plaintext from TLS ClientHello &amp; HTTP headers. Click to filter.
+        </p>
+
+        <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
           {detected_snis.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-8">No TLS SNI handshakes detected in capture.</p>
+            <div className="rounded-xl border border-dashed border-line py-10 text-center text-xs text-ink-muted">
+              No TLS SNI handshakes detected in this capture.
+            </div>
           ) : (
             detected_snis.map((item, idx) => {
               const blocked = isDomainBlocked(item.sni);
+              const isSelected = activeCrossFilter?.toLowerCase() === item.sni.toLowerCase();
+
               return (
                 <div
                   key={`${item.sni}-${idx}`}
-                  className="group flex items-center justify-between rounded-lg border border-slate-800/60 bg-slate-950/40 p-2 text-xs transition-colors hover:border-slate-700"
+                  className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors ${
+                    isSelected
+                      ? 'border-accent bg-accent-soft'
+                      : 'border-line bg-surface-raised/60 hover:border-line-strong'
+                  }`}
                 >
-                  <div className="flex flex-col truncate pr-2">
-                    <span className="font-mono text-slate-200 truncate" title={item.sni}>
+                  <button
+                    type="button"
+                    onClick={() => onCrossFilter(isSelected ? '' : item.sni)}
+                    className="flex min-w-0 flex-1 flex-col text-left"
+                    title={`Filter Packet Dissector by ${item.sni}`}
+                  >
+                    <span className="truncate font-mono text-xs font-medium text-ink">
                       {item.sni}
                     </span>
-                    <span className="text-[10px] text-slate-400">{item.app}</span>
-                  </div>
+                    <span className="text-[10px] text-ink-muted">{item.app}</span>
+                  </button>
 
-                  <div className="flex items-center space-x-1.5 shrink-0">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {blocked ? (
-                      <span className="rounded bg-rose-950/80 border border-rose-800 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
-                        DROPPED
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onQuickUnblockDomain(item.sni)}
+                        className="rounded-md border border-danger/30 bg-danger-soft px-2 py-1 text-[10px] font-semibold text-danger transition-opacity hover:opacity-85"
+                        title={`Remove domain block for ${item.sni}`}
+                      >
+                        Blocked · Undo
+                      </button>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => onQuickBlockDomain(item.sni)}
-                        className="rounded border border-rose-500/30 bg-rose-950/20 px-2 py-1 text-[10px] font-medium text-rose-300 hover:bg-rose-900/50 hover:border-rose-500 transition-colors"
-                        title="Add firewall blocking rule for this domain"
+                        className="rounded-md border border-danger/30 bg-surface px-2 py-1 text-[10px] font-semibold text-danger transition-colors hover:bg-danger-soft"
+                        title={`Add firewall rule to drop ${item.sni}`}
                       >
                         Block
                       </button>
@@ -151,52 +245,75 @@ export const TrafficAnalytics: React.FC<TrafficAnalyticsProps> = ({
         </div>
       </div>
 
-      {/* 3. Cybersecurity Threat Diagnostic Findings */}
-      <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-sm backdrop-blur-md">
-        <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-          <div className="flex items-center space-x-2">
-            <AlertOctagon className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-semibold text-white">Threat Findings &amp; Radar</h3>
+      {/* 3. Threat Diagnostics & Radar */}
+      <div className="flex flex-col rounded-2xl border border-line bg-surface p-5">
+        <div className="flex items-center justify-between border-b border-line pb-3">
+          <div className="flex items-center gap-2">
+            <AlertOctagon className="h-4 w-4 text-warning" />
+            <h2 className="text-sm font-semibold text-ink">Threat Findings</h2>
           </div>
-          <span className="rounded bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
-            Score: {threat_score}/100
+          <span className="rounded border border-warning/30 bg-warning-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-warning tabular-nums">
+            Score {threat_score}/100
           </span>
         </div>
 
-        <div className="mt-4 space-y-3 max-h-80 overflow-y-auto pr-1">
+        <p className="mt-2 text-[11px] text-ink-muted">
+          Automated protocol risk signals with one-click NetCopilot investigation.
+        </p>
+
+        <div className="mt-3 max-h-80 space-y-2.5 overflow-y-auto pr-1">
           {threat_indicators.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-center">
-              <CheckCircle className="h-8 w-8 text-emerald-400 mb-2" />
-              <p className="text-xs text-slate-300 font-medium">Zero Protocol Anomalies</p>
-              <p className="text-[11px] text-slate-500 mt-1">Traffic matches normal compliance parameters.</p>
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line py-10 text-center">
+              <CheckCircle className="mb-2 h-7 w-7 text-success" />
+              <p className="text-xs font-semibold text-ink">No Protocol Anomalies Detected</p>
+              <p className="mt-1 px-4 text-[11px] text-ink-muted">
+                All flows in this capture match baseline policy expectations.
+              </p>
             </div>
           ) : (
             threat_indicators.map((indicator, idx) => (
               <div
                 key={idx}
-                className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-3 text-xs space-y-1.5"
+                className="space-y-2 rounded-xl border border-line bg-surface-raised/60 p-3 text-xs"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-200">{indicator.title}</span>
-                  <span className={`rounded border px-1.5 py-0.2 text-[9px] font-bold uppercase ${getSeverityBadge(indicator.severity)}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-semibold text-ink">{indicator.title}</span>
+                  <span
+                    className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${getSeverityBadge(
+                      indicator.severity
+                    )}`}
+                  >
                     {indicator.severity}
                   </span>
                 </div>
-                <p className="text-slate-400 leading-relaxed text-[11px]">
+                <p className="text-[11px] leading-relaxed text-ink-muted">
                   {indicator.description}
                 </p>
                 {indicator.suggested_action && (
-                  <div className="rounded bg-slate-900/80 border border-slate-800 p-1.5 text-[10px] text-cyan-300">
-                    <span className="font-semibold text-slate-400">Action: </span>
+                  <div className="rounded-lg border border-line bg-surface p-2 text-[10px] text-ink-muted">
+                    <span className="font-semibold text-ink">Recommended: </span>
                     {indicator.suggested_action}
                   </div>
+                )}
+                {onInvestigateThreat && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onInvestigateThreat(
+                        `Investigate "${indicator.title}": ${indicator.description}`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md border border-accent/30 bg-accent-soft px-2.5 py-1 text-[10px] font-semibold text-accent transition-opacity hover:opacity-90"
+                  >
+                    <Bot className="h-3 w-3" />
+                    <span>Ask NetCopilot</span>
+                  </button>
                 )}
               </div>
             ))
           )}
         </div>
       </div>
-
-    </div>
+    </section>
   );
 };

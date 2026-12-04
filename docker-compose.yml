@@ -25,14 +25,24 @@ services:
     ports:
       - "8000:8000"
     environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - PORT=8000
       - HOST=0.0.0.0
       - DATABASE_URL=postgresql://${POSTGRES_USER:-dpi_user}:${POSTGRES_PASSWORD:-dpi_secret_password}@db:5432/${POSTGRES_DB:-dpi_db}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - DPI_API_KEY=${DPI_API_KEY:-}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET:-}
+      - ALLOW_UNVERIFIED_JWT=${ALLOW_UNVERIFIED_JWT:-false}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-120b}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - DPI_ENGINE_MODE=${DPI_ENGINE_MODE:-python-multi-shard}
+      - DPI_NUM_LBS=${DPI_NUM_LBS:-2}
+      - DPI_FPS_PER_LB=${DPI_FPS_PER_LB:-2}
+      - MAX_UPLOAD_SIZE_MB=${MAX_UPLOAD_SIZE_MB:-50}
+      - MAX_ANALYSIS_CACHE=${MAX_ANALYSIS_CACHE:-50}
     volumes:
       - backend_uploads:/app/backend/uploads
       - backend_outputs:/app/backend/outputs
@@ -53,10 +63,14 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
         NEXT_PUBLIC_DPI_API_KEY: ${DPI_API_KEY:-}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
     ports:
       - "3000:3000"
     environment:
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
     depends_on:
       - backend
     restart: unless-stopped

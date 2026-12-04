@@ -1,17 +1,30 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Bot, X, Send, Sparkles, Shield, ArrowRight, RefreshCw } from 'lucide-react';
+import {
+  Bot,
+  X,
+  Send,
+  Sparkles,
+  Shield,
+  ArrowRight,
+  RefreshCw,
+  CheckCircle2,
+  RotateCcw,
+} from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ChatMessage, FilterRule, AnalysisResponse } from '@/types';
 import { streamChatResponse, getChatHistory } from '@/lib/api';
+import { DialogShell } from './ui/DialogShell';
 
 interface AICopilotDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   analysis: AnalysisResponse | null;
   onApplySuggestedRule: (rule: FilterRule) => void;
+  pendingPrompt?: string | null;
+  onPendingPromptConsumed?: () => void;
 }
 
 const DEFAULT_PROMPTS = [
@@ -24,8 +37,8 @@ const DEFAULT_PROMPTS = [
 const DEFAULT_GREETING: ChatMessage = {
   role: 'assistant',
   content:
-    'Hello! I am **NetCopilot**, your Deep Packet Inspection (DPI) & Network Security AI analyst.\n\n' +
-    'I am analyzing your active capture in real-time. Ask me to investigate TLS SNIs, detect protocol anomalies, or configure firewall containment rules.',
+    'Hello! I am **NetCopilot**, your Deep Packet Inspection & Network Security analyst.\n\n' +
+    'I have live context on your active PCAP capture. Ask me to investigate TLS SNI hostnames, explain threats, or suggest one-click firewall rules.',
 };
 
 export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
@@ -33,6 +46,8 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
   onClose,
   analysis,
   onApplySuggestedRule,
+  pendingPrompt,
+  onPendingPromptConsumed,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([DEFAULT_GREETING]);
   const [input, setInput] = useState('');
@@ -64,8 +79,6 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isStreaming]);
 
-  if (!isOpen) return null;
-
   const handleSend = async (customQuery?: string) => {
     const query = (customQuery || input).trim();
     if (!query || isStreaming) return;
@@ -94,16 +107,14 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
           return next;
         });
       },
-      () => {
-        setIsStreaming(false);
-      },
+      () => setIsStreaming(false),
       (err: string) => {
         setIsStreaming(false);
         setMessages((prev) => {
           const next = [...prev];
           next[next.length - 1] = {
             role: 'assistant',
-            content: next[next.length - 1].content + `\n\n*(Error: ${err})*`,
+            content: `${next[next.length - 1].content}\n\n*(Error: ${err})*`,
           };
           return next;
         });
@@ -111,17 +122,39 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
     );
   };
 
+  useEffect(() => {
+    if (isOpen && pendingPrompt && !isStreaming) {
+      const prompt = pendingPrompt;
+      onPendingPromptConsumed?.();
+      const timer = window.setTimeout(() => void handleSend(prompt), 50);
+      return () => window.clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, pendingPrompt]);
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
     }
   };
 
-  // Helper to extract [SUGGEST_RULE:type:value:reason]
+  const isRuleAlreadyActive = (rule: FilterRule) =>
+    Boolean(
+      analysis?.active_rules.some(
+        (r) =>
+          r.enabled &&
+          r.type.toLowerCase() === rule.type.toLowerCase() &&
+          r.value.toLowerCase() === rule.value.toLowerCase()
+      )
+    );
+
   const parseContentWithRules = (content: string) => {
     const ruleRegex = /\[SUGGEST_RULE:([^:]+):([^:]+):([^\]]+)\]/g;
-    const parts = [];
+    const parts: Array<
+      | { type: 'text'; text: string }
+      | { type: 'rule'; rule: FilterRule }
+    > = [];
     let lastIndex = 0;
     let match;
 
@@ -133,12 +166,12 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
       parts.push({
         type: 'rule',
         rule: {
-          id: `rule-ai-${match.index}`,
-          type: rType as 'ip' | 'app' | 'domain',
-          value: rVal,
+          id: `rule-ai-${match.index}-${rVal}`,
+          type: rType.toLowerCase() as 'ip' | 'app' | 'domain' | 'port',
+          value: rVal.trim(),
           enabled: true,
-          description: rReason,
-        } as FilterRule,
+          description: rReason.trim(),
+        },
       });
       lastIndex = match.index + match[0].length;
     }
@@ -151,53 +184,68 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95 shadow-2xl backdrop-blur-xl transition-all">
-      
+    <DialogShell
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="copilot-drawer-title"
+      variant="drawer"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 p-4">
-        <div className="flex items-center space-x-2.5">
-          <div className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-400">
+      <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
             <Bot className="h-4 w-4" />
-            <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
-            </span>
           </div>
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center space-x-1.5">
-              <span>NetCopilot AI</span>
-              <span className="rounded bg-cyan-950 border border-cyan-800 px-1 py-0.2 text-[9px] font-mono text-cyan-400 uppercase">
-                Streaming
-              </span>
-            </h3>
-            <p className="text-[11px] text-slate-400">DPI Telemetry Context Aware</p>
+            <div className="flex items-center gap-2">
+              <h2 id="copilot-drawer-title" className="text-sm font-semibold text-ink">
+                NetCopilot AI
+              </h2>
+              {analysis && (
+                <span className="max-w-[130px] truncate rounded border border-line bg-surface-raised px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                  {analysis.filename}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-ink-muted">Telemetry-grounded security analyst</p>
           </div>
         </div>
 
-        <button
-          onClick={onClose}
-          className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMessages([DEFAULT_GREETING])}
+            disabled={isStreaming}
+            title="Clear conversation view"
+            aria-label="Reset chat view"
+            className="rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink disabled:opacity-40"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close NetCopilot drawer"
+            className="rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink"
+          >
+            <X className="h-4.5 w-4.5" />
+          </button>
+        </div>
       </div>
 
-      {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+      {/* Messages */}
+      <div className="flex-1 space-y-4 overflow-y-auto bg-canvas/50 p-4 text-xs">
         {messages.map((msg, idx) => {
           const isUser = msg.role === 'user';
           const parts = parseContentWithRules(msg.content);
 
           return (
-            <div
-              key={idx}
-              className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
-            >
+            <div key={idx} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
               <div
-                className={`max-w-[88%] rounded-xl p-3.5 leading-relaxed ${
+                className={`max-w-[90%] rounded-xl p-3.5 leading-relaxed ${
                   isUser
-                    ? 'bg-cyan-600 text-white rounded-br-none shadow-[0_0_15px_rgba(6,182,212,0.25)]'
-                    : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-none shadow-sm'
+                    ? 'rounded-br-none bg-accent text-accent-ink'
+                    : 'rounded-bl-none border border-line bg-surface text-ink'
                 }`}
               >
                 {parts.map((part, pIdx) => {
@@ -208,62 +256,99 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
                           remarkPlugins={[remarkGfm]}
                           components={{
                             table: ({ children }) => (
-                              <div className="overflow-x-auto my-2 rounded-lg border border-slate-800 bg-slate-950/80">
-                                <table className="w-full border-collapse text-[11px] font-mono">{children}</table>
+                              <div className="my-2 overflow-x-auto rounded-lg border border-line bg-canvas">
+                                <table className="w-full border-collapse font-mono text-[11px]">
+                                  {children}
+                                </table>
                               </div>
                             ),
-                            thead: ({ children }) => <thead className="bg-slate-800/80 text-cyan-300 border-b border-slate-700">{children}</thead>,
-                            th: ({ children }) => <th className="py-1.5 px-2 text-left font-semibold">{children}</th>,
-                            td: ({ children }) => <td className="py-1 px-2 border-t border-slate-800/70 text-slate-300">{children}</td>,
-                            h1: ({ children }) => <h1 className="text-sm font-bold text-white mt-2 mb-1 border-b border-slate-800 pb-1">{children}</h1>,
-                            h2: ({ children }) => <h2 className="text-sm font-bold text-cyan-300 mt-2 mb-1">{children}</h2>,
-                            h3: ({ children }) => <h3 className="text-xs font-bold text-cyan-400 mt-2 mb-0.5">{children}</h3>,
-                            h4: ({ children }) => <h4 className="text-xs font-bold text-amber-300 mt-1.5 mb-0.5">{children}</h4>,
-                            ul: ({ children }) => <ul className="list-disc pl-4 space-y-1 my-1 text-slate-300">{children}</ul>,
-                            ol: ({ children }) => <ol className="list-decimal pl-4 space-y-1 my-1 text-slate-300">{children}</ol>,
-                            li: ({ children }) => <li className="text-slate-300 leading-normal">{children}</li>,
-                            p: ({ children }) => <p className="leading-relaxed my-1">{children}</p>,
+                            thead: ({ children }) => (
+                              <thead className="border-b border-line bg-surface-raised text-accent">
+                                {children}
+                              </thead>
+                            ),
+                            th: ({ children }) => (
+                              <th className="px-2 py-1.5 text-left font-semibold">{children}</th>
+                            ),
+                            td: ({ children }) => (
+                              <td className="border-t border-line px-2 py-1 text-ink-muted">
+                                {children}
+                              </td>
+                            ),
+                            h1: ({ children }) => (
+                              <h1 className="mt-2 mb-1 border-b border-line pb-1 text-sm font-bold text-ink">
+                                {children}
+                              </h1>
+                            ),
+                            h2: ({ children }) => (
+                              <h2 className="mt-2 mb-1 text-sm font-bold text-accent">{children}</h2>
+                            ),
+                            h3: ({ children }) => (
+                              <h3 className="mt-2 mb-0.5 text-xs font-bold text-accent">{children}</h3>
+                            ),
+                            h4: ({ children }) => (
+                              <h4 className="mt-1.5 mb-0.5 text-xs font-bold text-warning">
+                                {children}
+                              </h4>
+                            ),
+                            ul: ({ children }) => (
+                              <ul className="my-1 list-disc space-y-1 pl-4">{children}</ul>
+                            ),
+                            ol: ({ children }) => (
+                              <ol className="my-1 list-decimal space-y-1 pl-4">{children}</ol>
+                            ),
+                            li: ({ children }) => <li className="leading-normal">{children}</li>,
+                            p: ({ children }) => <p className="my-1 leading-relaxed">{children}</p>,
                             code: ({ children }) => (
-                              <code className="rounded bg-slate-950 border border-slate-800 px-1 py-0.5 font-mono text-[11px] text-cyan-300">
+                              <code className="rounded border border-line bg-surface-raised px-1 py-0.5 font-mono text-[11px] text-accent">
                                 {children}
                               </code>
                             ),
-                            hr: () => <hr className="border-slate-800 my-2" />
+                            hr: () => <hr className="my-2 border-line" />,
                           }}
                         >
                           {part.text}
                         </ReactMarkdown>
                       </div>
                     );
-                  } else if (part.type === 'rule' && part.rule) {
+                  } else if (part.type === 'rule') {
                     const rule = part.rule;
+                    const alreadyApplied = isRuleAlreadyActive(rule);
                     return (
                       <div
                         key={pIdx}
-                        className="my-2 rounded-lg border border-cyan-500/40 bg-cyan-950/40 p-2.5 space-y-1.5"
+                        className="my-2 space-y-1.5 rounded-xl border border-accent/35 bg-accent-soft p-3"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-cyan-300 flex items-center space-x-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-semibold text-accent">
                             <Shield className="h-3.5 w-3.5" />
-                            <span>Actionable Containment Rule</span>
+                            <span>Suggested Firewall Rule</span>
                           </span>
-                          <span className="rounded bg-slate-800 px-1 py-0.2 text-[9px] font-mono uppercase text-slate-300">
+                          <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[9px] uppercase text-ink-muted">
                             {rule.type}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-300">
-                          Target: <code className="font-mono text-white font-bold">{rule.value}</code>
+                        <p className="text-[11px] text-ink">
+                          Target: <code className="font-mono font-bold">{rule.value}</code>
                         </p>
                         {rule.description && (
-                          <p className="text-[10px] text-slate-400">{rule.description}</p>
+                          <p className="text-[10px] text-ink-muted">{rule.description}</p>
                         )}
-                        <button
-                          onClick={() => onApplySuggestedRule(rule)}
-                          className="mt-1 flex items-center justify-center space-x-1 w-full rounded bg-cyan-600 hover:bg-cyan-500 py-1 text-[11px] font-semibold text-white transition-colors"
-                        >
-                          <span>Apply Rule to Firewall</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </button>
+                        {alreadyApplied ? (
+                          <div className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg border border-success/30 bg-success-soft py-1.5 text-[11px] font-semibold text-success">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Active in Firewall</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onApplySuggestedRule(rule)}
+                            className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent py-1.5 text-[11px] font-semibold text-accent-ink transition-opacity hover:opacity-90"
+                          >
+                            <span>Apply Rule &amp; Refilter</span>
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     );
                   }
@@ -275,28 +360,29 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
         })}
 
         {isStreaming && (
-          <div className="flex items-center space-x-2 text-xs text-cyan-400 font-mono">
+          <div className="flex items-center gap-2 font-mono text-xs text-accent">
             <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-            <span>NetCopilot streaming analysis...</span>
+            <span>Streaming telemetry analysis...</span>
           </div>
         )}
 
         <div ref={chatBottomRef} />
       </div>
 
-      {/* Suggested Prompt Chips */}
-      <div className="border-t border-slate-800/80 p-3 bg-slate-950">
-        <div className="flex items-center space-x-1 text-[10px] text-slate-400 mb-2">
-          <Sparkles className="h-3 w-3 text-cyan-400" />
-          <span>Quick Investigation Queries:</span>
+      {/* Prompt Chips */}
+      <div className="border-t border-line bg-surface p-3">
+        <div className="mb-2 flex items-center gap-1 text-[10px] text-ink-muted">
+          <Sparkles className="h-3 w-3 text-accent" />
+          <span>Quick Investigations:</span>
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {DEFAULT_PROMPTS.map((prompt, idx) => (
             <button
               key={idx}
-              onClick={() => handleSend(prompt)}
+              type="button"
+              onClick={() => void handleSend(prompt)}
               disabled={isStreaming}
-              className="whitespace-nowrap rounded-md border border-slate-800 bg-slate-900 px-2 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:bg-cyan-950/30 hover:text-cyan-200 transition-colors disabled:opacity-50"
+              className="whitespace-nowrap rounded-md border border-line bg-surface-raised px-2.5 py-1 text-[10px] text-ink-muted transition-colors hover:border-accent/50 hover:text-ink disabled:opacity-50"
             >
               {prompt}
             </button>
@@ -304,28 +390,29 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
         </div>
       </div>
 
-      {/* Input Form */}
-      <div className="border-t border-slate-800 p-3 bg-slate-950">
+      {/* Input */}
+      <div className="border-t border-line bg-surface p-3">
         <div className="relative">
           <textarea
             rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about packets, flows, SNIs, or threats (Enter to send)..."
+            placeholder="Ask about SNIs, flows, threats, or rules (Enter to send)..."
             disabled={isStreaming}
-            className="w-full resize-none rounded-xl border border-slate-800 bg-slate-900/80 p-3 pr-10 text-xs text-slate-200 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+            className="w-full resize-none rounded-xl border border-line bg-surface-raised p-3 pr-11 text-xs text-ink placeholder-ink-subtle focus:border-accent focus:outline-none"
           />
           <button
-            onClick={() => handleSend()}
+            type="button"
+            onClick={() => void handleSend()}
             disabled={!input.trim() || isStreaming}
-            className="absolute right-2.5 bottom-3.5 rounded-lg bg-cyan-600 p-1.5 text-white hover:bg-cyan-500 disabled:opacity-40 transition-colors"
+            aria-label="Send message"
+            className="absolute bottom-3 right-2.5 rounded-lg bg-accent p-1.5 text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
-
-    </div>
+    </DialogShell>
   );
 };
