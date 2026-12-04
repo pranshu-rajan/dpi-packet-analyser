@@ -16,7 +16,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
-        sync: false
+        value: https://dpi-packet-analyser.vercel.app,https://*.vercel.app,http://localhost:3000
       - key: SUPABASE_JWT_SECRET
         sync: false
       - key: ALLOW_UNVERIFIED_JWT
